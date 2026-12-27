@@ -57,6 +57,69 @@ turned off. The same applies to the Saturday and Sunday pair.
 This is how the plugin has always behaved. It is documented here because
 the settings page does not make it obvious.
 
+## Related: the billable / non-billable setup
+
+This part is **not implemented by this plugin**. It is a separate customisation
+that happens to govern the same time entries, and it is written down here
+because there was nowhere else documenting it.
+
+It is built from four pieces: two custom fields on issues, one custom field on
+time entries, and a set of JavaScript and CSS rules held in the
+[view_customize](https://github.com/onozaty/redmine-view-customize) plugin.
+
+### The pieces
+
+| Piece | Type | Purpose |
+|---|---|---|
+| `Billable?` | time entry custom field, list `billable` / `non-billable`, default `billable` | marks each individual time entry |
+| `Billable time` | issue custom field, string, visible to everyone | billable total shown on the issue |
+| `Non-billable time` | issue custom field, string, **visible only to the `Employee` role** | internal total, hidden from clients by Redmine itself |
+| `Clients` | Redmine **group** | every client user belongs to it; all the JavaScript keys off membership in this group |
+
+Note that `Employee` is a role and `Clients` is a group. They are different
+kinds of object in Redmine and are not opposites of each other.
+
+### What the view_customize rules do
+
+**On an issue page** the spent-time label is relabelled to `Total spent time`
+and the `Billable?` field is moved next to the hours. For a user in `Clients`,
+the `Billable?` field is removed from view and the `Billable time` value is
+turned into a link to that issue's time entries. Everyone else sees the normal
+spent time.
+
+**On the time entries list and report**, a user in `Clients` gets a filter
+applied for them: a hidden filter row for `Billable?` is injected into the
+query form, set to `billable`, and the Apply button is clicked
+automatically. The `Billable?` option is also removed from the filter dropdown,
+so they cannot easily add it back. Users outside the group simply have that
+hidden row removed.
+
+**On the time entry form**, the `Billable?` field is moved next to the hours
+field, and hidden entirely for users in `Clients`.
+
+Two of the rules are CSS that sets `body { display: none }`. The matching
+JavaScript calls `$('body').show()` when it has finished. This hides the page
+until the rewriting is done, so a client never sees the unfiltered version
+flash up before the script runs.
+
+### What this does and does not protect
+
+Everything above runs **in the browser**. The filtering of non-billable time
+from clients is a convenience, not an access control:
+
+* the CSV and PDF export links on the time entries page are produced by the
+  server and are not affected by the injected filter;
+* the REST API applies no part of this;
+* a URL with different filter parameters can be requested directly.
+
+The one piece with real server-side enforcement is the `Non-billable time`
+issue field, which is restricted to the `Employee` role by Redmine's own
+custom field visibility and is therefore genuinely hidden from clients.
+
+If non-billable time must be impossible for a client to reach rather than
+merely inconvenient, this needs to move into the server — a plugin that scopes
+`TimeEntry` queries by role, rather than JavaScript that rewrites the form.
+
 ## Compatibility
 
 | Plugin version | Redmine | Rails |
