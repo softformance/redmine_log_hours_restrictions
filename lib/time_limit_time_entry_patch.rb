@@ -1,13 +1,11 @@
 require 'date'
 require 'active_support'
 
-require_dependency 'time_entry'
 
 module TimeLimitTimeEntryPatch
   def self.included(base)
 
     base.class_eval do
-      unloadable
 
       validates_each :hours do |record, attr, value|
         today = Date.today  # need for "past hours" validaiton
@@ -46,6 +44,3 @@ module TimeLimitTimeEntryPatch
 end
 
 
-Rails.configuration.to_prepare do
-  TimeEntry.send(:include, TimeLimitTimeEntryPatch)
-end
