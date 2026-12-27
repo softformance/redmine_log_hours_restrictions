@@ -1,7 +1,11 @@
 # Redmine Log Hours Restrictions
 
-A Redmine plugin that controls **when** a user is allowed to log time,
-by validating the `spent_on` date of every time entry.
+A Redmine plugin that does two things with time entries:
+
+1. controls **when** a user is allowed to log time, by validating the
+   `spent_on` date of every time entry;
+2. limits users in the `Clients` group to **billable** time entries, on the
+   server, everywhere Redmine shows hours.
 
 ## Why this exists
 
@@ -57,13 +61,53 @@ turned off. The same applies to the Saturday and Sunday pair.
 This is how the plugin has always behaved. It is documented here because
 the settings page does not make it obvious.
 
+## Clients only see billable hours
+
+Since 1.1.0 a user who belongs to the `Clients` group can only reach time
+entries whose `Billable?` field is `billable`. Everyone else is unaffected.
+
+| Place | What a client gets |
+|---|---|
+| Issue page, `Total spent time` | the billable total, equal to `Billable time` |
+| Issue page, `Spent time` tab | billable entries only |
+| Issue lists, spent time columns and totals | billable hours only |
+| Project overview, `Spent time` | billable hours only |
+| Version page, `Spent time` | billable hours only |
+| Time entries list and report, and their CSV and Atom exports | billable entries only |
+| Activity page | billable entries only |
+| REST API | billable entries only |
+| A non-billable entry opened directly by id | 403 |
+
+### How it works
+
+Redmine sends nearly every read of time entries through
+`TimeEntry.visible_condition`. `lib/client_billable_time.rb` adds one SQL
+condition to it for users in `Clients`, and makes the same check in
+`TimeEntry#visible?`. `Version#spent_hours` does not use that condition in
+Redmine core, so it is patched separately.
+
+Things to know:
+
+* The names `Clients`, `Billable?` and `billable` are constants at the top of
+  that file. Renaming the group in Redmine **switches the restriction off**;
+  renaming the field makes clients see no hours at all.
+* Entries with no `Billable?` value, which exist from before the field was
+  introduced, are treated as not billable. The `Billable time` formula does the
+  same, so the two totals agree.
+* `Billable time` is a stored value made by adding up unrounded hours, so on
+  issues with many entries it can differ from the total by a few hundredths of
+  an hour.
+* Sorting an issue list by spent time still orders by all hours in Redmine
+  core. The hours displayed are billable only.
+* An administrator who is also in `Clients` is restricted too.
+
 ## Related: the billable / non-billable setup
 
-This part is **not implemented by this plugin**. It is a separate customisation
-that happens to govern the same time entries, and it is written down here
-because there was nowhere else documenting it.
+The fields and page scripts below are **configured in Redmine, not shipped with
+this plugin**. The restriction above depends on them, and they are written down
+here because there was nowhere else documenting them.
 
-It is built from three custom fields and two other plugins:
+They are built from three custom fields and two other plugins:
 [computed_custom_field](https://github.com/dpalic/redmine_plugin_computed_custom_field),
 which turns the two issue fields into calculated totals, and
 [view_customize](https://github.com/onozaty/redmine-view-customize), which
@@ -105,13 +149,15 @@ plugin adds to the `custom_fields` table.
 **On an issue page** the spent-time label is relabelled to `Total spent time`
 and the `Billable?` field is moved next to the hours. For a user in `Clients`,
 the `Billable?` field is removed from view and the `Billable time` value is
-turned into a link to that issue's time entries. Everyone else sees the normal
-spent time.
+turned into a link to that issue's time entries. `Total spent time` is shown to
+everyone; for a client the server has already reduced it to billable hours.
 
 **On the time entries list and report**, a user in `Clients` gets a filter
 applied for them: a hidden filter row for `Billable?` is injected into the
-query form, set to `billable`, and the Apply button is clicked
-automatically. The `Billable?` option is also removed from the filter dropdown,
+query form, set to `billable`, and the form is submitted automatically with
+`$('#query_form').submit()`. (It used to click the Apply button through CSS
+classes that only the old theme had. On Redmine 7 that left clients with a
+blank page.) The `Billable?` option is also removed from the filter dropdown,
 so they cannot easily add it back. Users outside the group simply have that
 hidden row removed.
 
@@ -123,30 +169,22 @@ JavaScript calls `$('body').show()` when it has finished. This hides the page
 until the rewriting is done, so a client never sees the unfiltered version
 flash up before the script runs.
 
-### What this does and does not protect
+### What enforces what
 
-Everything above runs **in the browser**. The filtering of non-billable time
-from clients is a convenience, not an access control:
-
-* the CSV and PDF export links on the time entries page are produced by the
-  server and are not affected by the injected filter;
-* the REST API applies no part of this;
-* a URL with different filter parameters can be requested directly.
-
-The one piece with real server-side enforcement is the `Non-billable time`
-issue field, which is restricted to the `Employee` role by Redmine's own
-custom field visibility and is therefore genuinely hidden from clients.
-
-If non-billable time must be impossible for a client to reach rather than
-merely inconvenient, this needs to move into the server — a plugin that scopes
-`TimeEntry` queries by role, rather than JavaScript that rewrites the form.
+* Non-billable **time entries** are kept from clients by this plugin, on the
+  server.
+* The `Non-billable time` **issue field** is restricted to the `Employee` role
+  by Redmine's own custom field visibility, also on the server. Do not give a
+  client the `Employee` role.
+* The view_customize rules run in the browser and are presentation only. If
+  they fail, the page may look wrong, but no non-billable hours are exposed.
 
 ## Compatibility
 
 | Plugin version | Redmine | Rails |
 |---|---|---|
-| 1.0.0 | 7.x | 8.1 |
-| 0.0.3 (tag `redmine-4.x`) | 4.x | 5.2 |
+| 1.1.0 | 7.x | 8.1 |
+| 0.0.3 (branch `redmine-4.x`) | 4.x | 5.2 |
 
 ## Installation
 
@@ -157,6 +195,12 @@ merely inconvenient, this needs to move into the server — a plugin that scopes
 The plugin has no database migrations and no assets.
 
 ## Changelog
+
+### 1.1.0
+
+* Users in the `Clients` group only see billable time entries. Enforced on the
+  server for issues, lists, reports, exports, project overview, versions,
+  activity and the REST API.
 
 ### 1.0.0
 
@@ -173,5 +217,5 @@ Support for Redmine 7 / Rails 8.1. No change to the restriction rules.
 ### 0.0.3 and earlier
 
 Initial implementation for Redmine 4.x: the six settings above and the
-`TimeEntry` validation. See the `redmine-4.x` tag for the last version that
+`TimeEntry` validation. See the `redmine-4.x` branch for the last version that
 runs on Rails 5.2.
