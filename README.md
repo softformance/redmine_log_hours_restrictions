@@ -63,21 +63,42 @@ This part is **not implemented by this plugin**. It is a separate customisation
 that happens to govern the same time entries, and it is written down here
 because there was nowhere else documenting it.
 
-It is built from four pieces: two custom fields on issues, one custom field on
-time entries, and a set of JavaScript and CSS rules held in the
-[view_customize](https://github.com/onozaty/redmine-view-customize) plugin.
+It is built from three custom fields and two other plugins:
+[computed_custom_field](https://github.com/dpalic/redmine_plugin_computed_custom_field),
+which turns the two issue fields into calculated totals, and
+[view_customize](https://github.com/onozaty/redmine-view-customize), which
+holds the JavaScript and CSS that reshape the pages.
 
 ### The pieces
 
 | Piece | Type | Purpose |
 |---|---|---|
 | `Billable?` | time entry custom field, list `billable` / `non-billable`, default `billable` | marks each individual time entry |
-| `Billable time` | issue custom field, string, visible to everyone | billable total shown on the issue |
-| `Non-billable time` | issue custom field, string, **visible only to the `Employee` role** | internal total, hidden from clients by Redmine itself |
+| `Billable time` | issue custom field, **computed** | billable total for the issue, shown to everyone |
+| `Non-billable time` | issue custom field, **computed**, visible only to the `Employee` role | internal total, hidden from clients by Redmine itself |
 | `Clients` | Redmine **group** | every client user belongs to it; all the JavaScript keys off membership in this group |
 
 Note that `Employee` is a role and `Clients` is a group. They are different
 kinds of object in Redmine and are not opposites of each other.
+
+### How the totals are calculated
+
+`Billable time` and `Non-billable time` are not typed in by hand. Each one
+carries a Ruby formula, evaluated by the computed_custom_field plugin, which
+sums the hours of the issue's time entries whose `Billable?` value matches:
+
+    result = time_entries.to_a.sum { |te| te.custom_field_value(6) == 'billable' ? te.hours : 0 }
+
+The formula then does the same sum across the issue and all of its
+descendants. When the descendant total is larger than the issue's own, it is
+appended in brackets, so the field reads something like `6.00 h (Total:
+18.00 h)`.
+
+This means **computed_custom_field cannot be removed**. Without it both fields
+go blank and every billable total in the instance disappears, even though
+nothing in Redmine's own configuration marks the fields as special — their
+`field_format` is an ordinary one, and the formula lives in columns that the
+plugin adds to the `custom_fields` table.
 
 ### What the view_customize rules do
 
